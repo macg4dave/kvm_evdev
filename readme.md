@@ -93,6 +93,12 @@ Download this repos script on the Linux host, then install the script to the def
 wget https://raw.githubusercontent.com/macg4dave/kvm_evdev/refs/heads/main/scripts/evdev-hotplug.sh -O evdev-hotplug.sh
 ```
 
+Make any desired edits (e.g. `VM_CANDIDATES`) Examples: ("win") or a list by priority ("win" "fedora" "truenas")
+
+```bash
+vim evdev-hotplug.sh
+```
+
 Make it executable:
 
 ```bash
@@ -177,3 +183,5 @@ sudo /usr/local/bin/evdev-hotplug.sh remove
 sudo /usr/local/bin/evdev-hotplug.sh add YOUR_VM_NAME
 sudo KVM_EVDEV_VM=YOUR_VM_NAME /usr/local/bin/evdev-hotplug.sh remove
 ```
+## Any questions or issues?
+Open an issue on GitHub
