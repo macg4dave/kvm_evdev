@@ -1,223 +1,167 @@
-Below is a **clean, working-only README.md** that documents exactly what *does* work in your setup.
-No theory, no alternatives, no USB-controller talk. This is evdev + KVM + udev, end-to-end.
+# evdev hotplug for libvirt VMs (KVM switch friendly)
 
-You can drop this straight into a Git repo and extend it later.
+Attach/detach a physical **keyboard** and **mouse** to a running libvirt VM using evdev.
+Designed for **hardware KVM switches** where input devices appear/disappear on the host.
 
----
+This repo is intentionally minimal:
 
-# libvirt-evdev-kvm-autobind
+- `scripts/evdev-hotplug.sh` — udev entrypoint (Bash) that calls `virsh attach-device|detach-device --live`
+- `readme.md` — copy/paste how-to (no deep theory)
 
-Reliable **keyboard and mouse passthrough to a libvirt VM using evdev**, designed for **KVM switch setups** where devices appear and disappear dynamically.
+## What you get
 
-This project documents a **known-working configuration** on:
+- VM can keep running with **no input devices** attached
+- When the KVM is switched to the host → devices appear → **auto attach**
+- When switched away → devices disappear → **auto detach**
 
-* Rocky Linux 9
-* libvirt / QEMU (system mode)
-* GPU passthrough VMs
-* Physical keyboard + mouse connected via a **hardware KVM switch**
+## Prereqs (don’t skip)
 
-No USB controller passthrough. No SPICE/VNC input dependency.
+- libvirt + QEMU working in **system mode**
+- A VM already defined and running (you can start it before testing)
+- A safe way back into the host if you lose local input (SSH/console recommended)
+- Your devices show up under stable paths in `/dev/input/by-id/`
 
----
+## 1) Pick your device paths
 
-## What this solves
-
-* VM boots even if keyboard/mouse are not present
-* Keyboard/mouse attach automatically when the KVM is switched to the host
-* Keyboard/mouse detach cleanly when switched away
-
----
-
-## How it works (high level)
-
-1. **evdev input** is used to inject keyboard/mouse events directly into QEMU
-2. Devices are referenced via **stable `/dev/input/by-id/` paths**
-3. **udev rules** watch for device add/remove events
-4. udev calls `virsh attach-device` / `detach-device` dynamically
-5. The VM never stores evdev devices permanently in its XML
-
----
-
-## Prerequisites
-
-* libvirt running in **system mode**
-* VM already defined and working
-* SSH or out-of-band access to the host (recommended)
-* KVM switch that exposes HID devices normally to Linux
-
----
-
-## 1. Identify the correct input devices
-
-Switch the KVM **to the Linux host**, then run:
+Switch the KVM **to the Linux host**, then:
 
 ```bash
 ls -l /dev/input/by-id/
 ```
 
-Example output (real-world):
+Pick:
 
-```text
-usb-SINO_WEALTH_GXT_1863_Keyboard-event-kbd
-usb-Corsair_CORSAIR_IRONCLAW_RGB_Gaming_Mouse_...-event-mouse
-usb-Corsair_CORSAIR_IRONCLAW_RGB_Gaming_Mouse_...-event-kbd   (DO NOT USE)
-```
+- one keyboard: `...-event-kbd`
+- one mouse: `...-event-mouse`
 
-### Important
+Tip: many gaming mice expose an extra `...-event-kbd` device. Don’t use it.
 
-* Use **one real keyboard**
-* Use **one real mouse**
-* Ignore any `*-event-kbd` entries exposed by gaming mice (macros, vendor junk)
-
----
-
-## 2. Create evdev device XML files
-
-Create a directory to store evdev device definitions:
+## 2) Create evdev XML files
 
 ```bash
-mkdir -p /etc/libvirt/devices
+sudo mkdir -p /etc/libvirt/devices
 ```
 
-### Keyboard (`evdev-kbd.xml`)
+Create `/etc/libvirt/devices/evdev-kbd.xml` (replace the `dev=` path):
 
 ```xml
 <input type='evdev'>
-  <source dev='/dev/input/by-id/usb-SINO_WEALTH_GXT_1863_Keyboard-event-kbd' grab='all' repeat='on'/>
+  <source dev='/dev/input/by-id/YOUR-KEYBOARD-event-kbd' grab='all' repeat='on'/>
 </input>
 ```
 
-### Mouse (`evdev-mouse.xml`)
+Create `/etc/libvirt/devices/evdev-mouse.xml` (replace the `dev=` path):
 
 ```xml
 <input type='evdev'>
-  <source dev='/dev/input/by-id/usb-Corsair_CORSAIR_IRONCLAW_RGB_Gaming_Mouse_0500B026AE05DC49670ADB54F5001BC0-event-mouse' grab='all'/>
+  <source dev='/dev/input/by-id/YOUR-MOUSE-event-mouse' grab='all'/>
 </input>
 ```
 
-Notes:
+Note: the hotplug script attaches **every** XML matching `/etc/libvirt/devices/evdev-*.xml` by default.
+So keep your filenames in the `evdev-*.xml` pattern.
 
-* `grab='all'` ensures the host releases the device
+## 3) Manual attach/detach baseline (must work first)
 
----
-
-## 3. Test manual attach / detach (baseline)
-
-Before automating anything, confirm manual control works.
+Set your VM name once:
 
 ```bash
-virsh attach-device You_VM_Name_Here /etc/libvirt/devices/evdev-kbd.xml
-virsh attach-device You_VM_Name_Here /etc/libvirt/devices/evdev-mouse.xml
+VM_NAME="YOUR_VM_NAME"
+```
+
+Attach:
+
+```bash
+sudo virsh attach-device "$VM_NAME" /etc/libvirt/devices/evdev-kbd.xml --live
+sudo virsh attach-device "$VM_NAME" /etc/libvirt/devices/evdev-mouse.xml --live
 ```
 
 Detach:
 
 ```bash
-virsh detach-device You_VM_Name_Here /etc/libvirt/devices/evdev-kbd.xml
-virsh detach-device You_VM_Name_Here /etc/libvirt/devices/evdev-mouse.xml
+sudo virsh detach-device "$VM_NAME" /etc/libvirt/devices/evdev-kbd.xml --live
+sudo virsh detach-device "$VM_NAME" /etc/libvirt/devices/evdev-mouse.xml --live
 ```
 
-If this works, **stop here and do not proceed** until it does.
+If manual attach/detach doesn’t work, stop here and fix that before you add udev automation.
 
----
+## 4) Install and configure the hotplug script
 
-## 4. Create hotplug script
-
-Download or create the hotplug script:
-
-wget https://raw.githubusercontent.com/yourusername/libvirt-evdev-kvm-autobind/main/evdev-hotplug.sh -O /usr/local/bin/evdev-hotplug.sh
-chmod +x /usr/local/bin/evdev-hotplug.sh
+Clone this repo on the Linux host, then install the script to the default location:
 
 ```bash
-vim /usr/local/bin/evdev-hotplug.sh
-#!/bin/bash
-VM_NAME="Your_VM_Name_Here"
-ACTION=$1
-DEVICE_XML=$2
-if [ "$ACTION" == "add" ]; then
-    virsh attach-device "$VM_NAME" "$DEVICE_XML"
-elif [ "$ACTION" == "remove" ]; then
-    virsh detach-device "$VM_NAME" "$DEVICE_XML"
-else
-    echo "Usage: $0 {add|remove} /path/to/device.xml"
-    exit 1
-fi
+sudo install -m 0755 ./scripts/evdev-hotplug.sh /usr/local/bin/evdev-hotplug.sh
 ```
 
-## 5. udev automation (auto attach / detach)
+This README passes the VM name explicitly (as the 2nd argument) in the examples below, so you don’t need to edit `VM_CANDIDATES`.
 
-Create the udev rules file:
+By default, the script loads all XML files matching:
+
+- `/etc/libvirt/devices/evdev-*.xml`
+
+If your XMLs live elsewhere, override it with:
+
+- `KVM_EVDEV_GLOB=/some/other/path/evdev-*.xml`
+
+Script usage (manual test):
 
 ```bash
-vim /etc/udev/rules.d/99-kvm-evdev.rules
+# Explicit VM via arg
+sudo /usr/local/bin/evdev-hotplug.sh add YOUR_VM_NAME
+sudo /usr/local/bin/evdev-hotplug.sh remove YOUR_VM_NAME
 ```
 
-### Example rules (working)
+## 5) Add udev rules (auto attach/detach)
+
+Create `/etc/udev/rules.d/99-kvm-evdev.rules` (replace device match strings). No XML paths are passed; the script loads every XML matching `/etc/libvirt/devices/evdev-*.xml` by default (or your `KVM_EVDEV_GLOB` override):
 
 ```udev
 ACTION=="add", SUBSYSTEM=="input", KERNEL=="event*", \
-  ENV{DEVLINKS}=="*/usb-SINO_WEALTH_GXT_1863_Keyboard-event-kbd*", \
-  RUN+="/usr/local/bin/evdev-hotplug.sh add /etc/libvirt/devices/evdev-kbd.xml"
+  ENV{DEVLINKS}=="*/YOUR-KEYBOARD-event-kbd*", \
+  RUN+="/usr/local/bin/evdev-hotplug.sh add YOUR_VM_NAME"
 
 ACTION=="remove", SUBSYSTEM=="input", KERNEL=="event*", \
-  ENV{DEVLINKS}=="*/usb-SINO_WEALTH_GXT_1863_Keyboard-event-kbd*", \
-  RUN+="/usr/local/bin/evdev-hotplug.sh remove /etc/libvirt/devices/evdev-kbd.xml"
+  ENV{DEVLINKS}=="*/YOUR-KEYBOARD-event-kbd*", \
+  RUN+="/usr/local/bin/evdev-hotplug.sh remove YOUR_VM_NAME"
 
 ACTION=="add", SUBSYSTEM=="input", KERNEL=="event*", \
-  ENV{DEVLINKS}=="*/usb-Corsair_CORSAIR_IRONCLAW_RGB_Gaming_Mouse*-event-mouse*", \
-  RUN+="/usr/local/bin/evdev-hotplug.sh add /etc/libvirt/devices/evdev-mouse.xml"
+  ENV{DEVLINKS}=="*/YOUR-MOUSE-event-mouse*", \
+  RUN+="/usr/local/bin/evdev-hotplug.sh add YOUR_VM_NAME"
 
 ACTION=="remove", SUBSYSTEM=="input", KERNEL=="event*", \
-  ENV{DEVLINKS}=="*/usb-Corsair_CORSAIR_IRONCLAW_RGB_Gaming_Mouse*-event-mouse*", \
-  RUN+="/usr/local/bin/evdev-hotplug.sh remove /etc/libvirt/devices/evdev-mouse.xml"
+  ENV{DEVLINKS}=="*/YOUR-MOUSE-event-mouse*", \
+  RUN+="/usr/local/bin/evdev-hotplug.sh remove YOUR_VM_NAME"
 ```
 
 Reload rules:
 
 ```bash
-udevadm control --reload-rules
-udevadm trigger --subsystem-match=input
+sudo udevadm control --reload-rules
+sudo udevadm trigger --subsystem-match=input
 ```
 
----
+## 6) Permissions
 
-## 6. Required permissions
+QEMU/libvirt must be able to read the input devices.
 
-Ensure libvirt/QEMU can read input devices:
+On many systems this means adding the QEMU user to the `input` group (names vary by distro):
 
 ```bash
-usermod -aG input qemu
-usermod -aG input libvirt
+sudo usermod -aG input qemu
 ```
 
 Reboot recommended.
 
----
+## Expected behavior
 
-## Expected behaviour (this is correct)
+- Switch KVM **to host** → devices appear → udev runs → input attaches to VM
+- Switch KVM **away** → devices disappear → udev runs → input detaches from VM
+- VM keeps running the whole time
 
-* Switching KVM **to host** → devices appear → auto attach to VM
-* Switching KVM **away** → devices disappear → auto detach
-* VM continues running with no input
-* Switching back restores input without restarting the VM
+## If something doesn’t work (quick checks)
 
-This is the **only stable way** evdev works with a KVM switch.
-
----
-
-
-## Future extensions (out of scope here)
-
-* Serial-based control plane
-* Input multiplexing
-* VM-side input arbitration
-* State tracking daemon instead of raw udev
-
----
-
-## License
-
-MIT
-
----
-
+- Confirm manual attach/detach works (step 3)
+- Confirm the udev rule matches your device (`/dev/input/by-id/` name)
+- Confirm the script is installed at `/usr/local/bin/evdev-hotplug.sh` and is executable
+- Confirm your udev `RUN+=` line passes the correct VM name as the 2nd argument
+- Confirm there are XML files matching `/etc/libvirt/devices/evdev-*.xml` (or your `KVM_EVDEV_GLOB` override)
