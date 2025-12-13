@@ -94,14 +94,22 @@ wget https://raw.githubusercontent.com/macg4dave/kvm_evdev/refs/heads/main/scrip
 ```
 
 Make it executable:
+
 ```bash
 chmod +x evdev-hotplug.sh
 ```
 
 Install it to `/usr/local/bin/`:
+
 ```bash
 sudo mv evdev-hotplug.sh /usr/local/bin/evdev-hotplug.sh
 ```
+
+VM selection:
+
+- If **exactly one** VM is running, the script uses it automatically.
+- If **multiple** VMs are running, edit `/usr/local/bin/evdev-hotplug.sh` and set `VM_CANDIDATES=("win" "fedora" ...)` in priority order (the script picks the first running VM from that list).
+- You can always override both by passing a VM name (`... add YOUR_VM_NAME`) or setting `KVM_EVDEV_VM=YOUR_VM_NAME`.
 
 ## 5) Add udev rules (auto attach/detach)
 
@@ -110,19 +118,19 @@ Create `/etc/udev/rules.d/99-kvm-evdev.rules` (replace device match strings). No
 ```udev
 ACTION=="add", SUBSYSTEM=="input", KERNEL=="event*", \
   ENV{DEVLINKS}=="*/YOUR-KEYBOARD-event-kbd*", \
-  RUN+="/usr/local/bin/evdev-hotplug.sh add YOUR_VM_NAME"
+  RUN+="/usr/local/bin/evdev-hotplug.sh add"
 
 ACTION=="remove", SUBSYSTEM=="input", KERNEL=="event*", \
   ENV{DEVLINKS}=="*/YOUR-KEYBOARD-event-kbd*", \
-  RUN+="/usr/local/bin/evdev-hotplug.sh remove YOUR_VM_NAME"
+  RUN+="/usr/local/bin/evdev-hotplug.sh remove"
 
 ACTION=="add", SUBSYSTEM=="input", KERNEL=="event*", \
   ENV{DEVLINKS}=="*/YOUR-MOUSE-event-mouse*", \
-  RUN+="/usr/local/bin/evdev-hotplug.sh add YOUR_VM_NAME"
+  RUN+="/usr/local/bin/evdev-hotplug.sh add"
 
 ACTION=="remove", SUBSYSTEM=="input", KERNEL=="event*", \
   ENV{DEVLINKS}=="*/YOUR-MOUSE-event-mouse*", \
-  RUN+="/usr/local/bin/evdev-hotplug.sh remove YOUR_VM_NAME"
+  RUN+="/usr/local/bin/evdev-hotplug.sh remove"
 ```
 
 Reload rules:
@@ -155,25 +163,17 @@ Reboot recommended.
 - Confirm manual attach/detach works (step 3)
 - Confirm the udev rule matches your device (`/dev/input/by-id/` name)
 - Confirm the script is installed at `/usr/local/bin/evdev-hotplug.sh` and is executable
-- Confirm your udev `RUN+=` line passes the correct VM name as the 2nd argument
+- Confirm only one VM is running, OR you configured `VM_CANDIDATES` in the script (step 4)
 - Confirm there are XML files matching `/etc/libvirt/devices/evdev-*.xml` (or your `KVM_EVDEV_GLOB` override)
 
-## Additional notes
-
-This README passes the VM name explicitly (as the 2nd argument) in the examples below, so you don’t need to edit `VM_CANDIDATES`.
-
-By default, the script loads all XML files matching:
-
-- `/etc/libvirt/devices/evdev-*.xml`
-
-If your XMLs live elsewhere, override it with:
-
-- `KVM_EVDEV_GLOB=/some/other/path/evdev-*.xml`
-
-Script usage (manual test):
+Manual script test (optional, before udev):
 
 ```bash
-# Explicit VM via arg
+# With one running VM, this should auto-pick it
+sudo /usr/local/bin/evdev-hotplug.sh add
+sudo /usr/local/bin/evdev-hotplug.sh remove
+
+# If multiple VMs are running, either configure VM_CANDIDATES or force a VM:
 sudo /usr/local/bin/evdev-hotplug.sh add YOUR_VM_NAME
-sudo /usr/local/bin/evdev-hotplug.sh remove YOUR_VM_NAME
+sudo KVM_EVDEV_VM=YOUR_VM_NAME /usr/local/bin/evdev-hotplug.sh remove
 ```

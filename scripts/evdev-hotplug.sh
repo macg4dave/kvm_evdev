@@ -19,7 +19,8 @@ VM="${KVM_EVDEV_VM:-${2:-}}"
 DEVICE_GLOB="${KVM_EVDEV_GLOB:-/etc/libvirt/devices/evdev-*.xml}"
 
 usage() {
-  echo "Usage: KVM_EVDEV_VM=<vm-name> $0 {add|remove} [vm-name]" >&2
+  echo "Usage: $0 {add|remove} [vm-name]" >&2
+  echo "  (optional) set VM via env: KVM_EVDEV_VM=<vm-name>" >&2
   echo "Attaches/detaches all device XMLs matching ${DEVICE_GLOB} to the target VM." >&2
   echo "If no VM is given, the script picks the first running VM found in VM_CANDIDATES (priority order)." >&2
 }
@@ -42,6 +43,15 @@ esac
 mapfile -t running_vms < <(/usr/bin/virsh list --state-running --name | sed '/^$/d')
 
 if [[ -z "$VM" ]]; then
+  # If there's only one running VM, use it (works even when VM names change).
+  if ((${#running_vms[@]} == 1)); then
+    VM="${running_vms[0]}"
+    echo "Detected only running VM: ${VM}" >&2
+  fi
+
+fi
+
+if [[ -z "$VM" ]]; then
   # Pick the first running VM from the configured list (priority order).
   VM=""
   for candidate in "${VM_CANDIDATES[@]}"; do
@@ -56,7 +66,13 @@ if [[ -z "$VM" ]]; then
   if [[ -n "$VM" ]]; then
     echo "Detected running VM from VM_CANDIDATES (priority order): ${VM}" >&2
   else
-    echo "No running VMs found in VM_CANDIDATES (${VM_CANDIDATES[*]}). Set KVM_EVDEV_VM or pass a VM name." >&2
+    if ((${#running_vms[@]} == 0)); then
+      echo "No running VMs found. Start a VM, or set KVM_EVDEV_VM / pass a VM name." >&2
+    else
+      echo "Multiple running VMs and none matched VM_CANDIDATES (${VM_CANDIDATES[*]})." >&2
+      echo "Running VMs: ${running_vms[*]}" >&2
+      echo "Set KVM_EVDEV_VM, pass a VM name, or update VM_CANDIDATES." >&2
+    fi
     exit 2
   fi
 fi
