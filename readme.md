@@ -87,28 +87,20 @@ If manual attach/detach doesn’t work, stop here and fix that before you add ud
 
 ## 4) Install and configure the hotplug script
 
-Clone this repo on the Linux host, then install the script to the default location:
+Download this repos script on the Linux host, then install the script to the default location:
 
 ```bash
-sudo install -m 0755 ./scripts/evdev-hotplug.sh /usr/local/bin/evdev-hotplug.sh
+wget https://raw.githubusercontent.com/macg4dave/kvm_evdev/refs/heads/main/scripts/evdev-hotplug.sh -O evdev-hotplug.sh
 ```
 
-This README passes the VM name explicitly (as the 2nd argument) in the examples below, so you don’t need to edit `VM_CANDIDATES`.
-
-By default, the script loads all XML files matching:
-
-- `/etc/libvirt/devices/evdev-*.xml`
-
-If your XMLs live elsewhere, override it with:
-
-- `KVM_EVDEV_GLOB=/some/other/path/evdev-*.xml`
-
-Script usage (manual test):
-
+Make it executable:
 ```bash
-# Explicit VM via arg
-sudo /usr/local/bin/evdev-hotplug.sh add YOUR_VM_NAME
-sudo /usr/local/bin/evdev-hotplug.sh remove YOUR_VM_NAME
+chmod +x evdev-hotplug.sh
+```
+
+Install it to `/usr/local/bin/`:
+```bash
+sudo mv evdev-hotplug.sh /usr/local/bin/evdev-hotplug.sh
 ```
 
 ## 5) Add udev rules (auto attach/detach)
@@ -165,3 +157,23 @@ Reboot recommended.
 - Confirm the script is installed at `/usr/local/bin/evdev-hotplug.sh` and is executable
 - Confirm your udev `RUN+=` line passes the correct VM name as the 2nd argument
 - Confirm there are XML files matching `/etc/libvirt/devices/evdev-*.xml` (or your `KVM_EVDEV_GLOB` override)
+
+## Additional notes
+
+This README passes the VM name explicitly (as the 2nd argument) in the examples below, so you don’t need to edit `VM_CANDIDATES`.
+
+By default, the script loads all XML files matching:
+
+- `/etc/libvirt/devices/evdev-*.xml`
+
+If your XMLs live elsewhere, override it with:
+
+- `KVM_EVDEV_GLOB=/some/other/path/evdev-*.xml`
+
+Script usage (manual test):
+
+```bash
+# Explicit VM via arg
+sudo /usr/local/bin/evdev-hotplug.sh add YOUR_VM_NAME
+sudo /usr/local/bin/evdev-hotplug.sh remove YOUR_VM_NAME
+```
